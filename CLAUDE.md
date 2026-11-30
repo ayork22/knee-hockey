@@ -20,6 +20,7 @@ It was built as a Claude.ai artifact and is now moving to **GitHub Pages**, with
 | `assets/logo.png` | Lafayette Locomotive YMCA logo (400px, from the club's Athlete Tracker page). `assets/icon-*.png` are the home-screen icons: the logo on brick red. |
 | `data/league-export.json` | The full league data as of 2026-11-25. |
 | `.nojekyll` | Tells Pages to serve the files as they are. |
+| `faro.js` | Grafana Faro (frontend observability), pinned and loaded async from unpkg, first script in `<head>`. Custom events go through `ev()` / `measure()` in `index.html`. **Team names are OK in telemetry; never send kids' names (team owner, players, scorekeeper name) or emails.** The collector only accepts origins listed in the Grafana app's CORS settings (GitHub Pages + `http://localhost:8000`). |
 
 ## How the app is put together (index.html)
 

@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<script src="faro.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Knee Hockey">
@@ -487,34 +488,47 @@ function saveLocal(){ try { localStorage.setItem(KEY, JSON.stringify(S)); } catc
 const RO_MSG = '🔒 Ask a grown-up to sign in to save games.';
 let toastT = null;
 function toast(t){ const el = $('toast'); el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => el.hidden = true, 4000); }
-function roStop(){ toast(RO_MSG); const e = new Error('read-only'); e.ro = true; throw e; }
+// Grafana Faro telemetry (see faro.js). Team names are fine to send; never kids' names (owner, players, scorekeeper name) or emails.
+// No-ops until Faro has loaded, and never throws into the app.
+const faroApi = () => { try { const f = window.GrafanaFaroWebSdk && window.GrafanaFaroWebSdk.faro; return f && f.api; } catch(e){ return null; } };
+const strs = o => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k, String(v ?? '')]));
+function ev(name, attrs){ try { const f = faroApi(); if (f) f.pushEvent(name, strs(attrs)); } catch(e){} }
+function measure(type, values, ctx){ try { const f = faroApi(); if (f) f.pushMeasurement({ type, values }, { context: strs(ctx) }); } catch(e){} }
+const tName = id => (team(id) || {}).name || '';
+const gameAttrs = (g, mode, isNew) => { const T = g.tid && S.tournaments.find(x => x.id === g.tid);
+  return { mode, new: !!isNew, team_a: tName(g.a), team_b: tName(g.b), score: g.sa + '-' + g.sb, ot: !!g.ot, scorers: (g.goals || []).filter(x => x.p).length,
+    tournament: T ? T.name : '', stage: !g.tid ? 'league' : g.stage === 'rr' ? 'round_robin' : 'bracket', season: g.season || '' }; };
+function roStop(){ toast(RO_MSG); ev('write_blocked', { reason: 'view_only' }); const e = new Error('read-only'); e.ro = true; throw e; }
 const why = (err, fallback) => err && (err.ro || err.code === 'permission-denied') ? RO_MSG : fallback;
 function setRO(){ document.body.classList.toggle('ro', !canWrite); }
 // Firestore applies writes locally right away and syncs them when it can (offline-safe).
 // Don't make the UI wait for the server: wait briefly so quick errors still surface, then move on.
 let pending = 0;
-function track(p){
+function track(p, coll){
   pending++; pill();
-  p.catch(e => toast(why(e, 'A save didn’t reach the league. Check the internet, then try again.'))).finally(() => { pending--; pill(); });
+  const t0 = Date.now(), offline = navigator.onLine === false;
+  p.then(() => measure('firestore_write', { sync_ms: Date.now() - t0, pending }, { collection: coll, started_offline: offline }),
+    e => { ev('write_failed', { collection: coll, code: (e && e.code) || (e && e.message) || 'unknown' }); toast(why(e, 'A save didn’t reach the league. Check the internet, then try again.')); })
+    .finally(() => { pending--; pill(); });
   return Promise.race([p, new Promise(r => setTimeout(r, 1200))]);
 }
 async function put(coll, obj){
   if (!canWrite) roStop();
   if (coll === 'games' && db && skName) obj = { ...obj, by: skName };
-  if (db) return track(db.collection(coll).doc(obj.id).set(obj));
+  if (db) return track(db.collection(coll).doc(obj.id).set(obj), coll);
   const a = S[coll], i = a.findIndex(x => x.id === obj.id);
   if (i >= 0) a[i] = obj; else a.push(obj);
   saveLocal(); render();
 }
 async function del(coll, id){
   if (!canWrite) roStop();
-  if (db) return track(db.collection(coll).doc(id).delete());
+  if (db) return track(db.collection(coll).doc(id).delete(), coll);
   S[coll] = S[coll].filter(x => x.id !== id); saveLocal(); render();
 }
 async function setMeta(m){
   if (!canWrite) roStop();
   const v = { name: S.name, seasons: S.seasons, cur: S.cur, ...m };
-  if (db) return track(db.doc('meta/league').set(v));
+  if (db) return track(db.doc('meta/league').set(v), 'meta');
   Object.assign(S, v); saveLocal(); render();
 }
 
@@ -890,6 +904,7 @@ $('scorers').addEventListener('click', e => { const b = e.target.closest('[data-
 $('gCancel').addEventListener('click', () => closeDlg('gDlg'));
 async function saveGame(g, isNew){
   await put('games', g);
+  ev('game_saved', gameAttrs(g, 'quick', isNew));
   afterSave(g, isNew);
 }
 $('gSave').addEventListener('click', async () => {
@@ -1001,7 +1016,7 @@ $('ntForm').addEventListener('submit', async e => {
   else if (document.querySelector('input[name=seed]:checked').value === 'rand') { for (let i = ids.length-1; i > 0; i--) { const j = Math.floor(Math.random()*(i+1)); [ids[i], ids[j]] = [ids[j], ids[i]]; } }
   else ids = standings(ids, S.games).map(r => r.t.id);
   const t = { id: mkId(), name, teams: ids, format, adv, date: today(), ts: new Date().toISOString(), season: seasonFor(today()) };
-  try { await put('tournaments', t); closeDlg('ntDlg'); curT = t.id; render(); } catch(err) { msg('ntMsg', why(err, 'Couldn’t create it — try again.')); }
+  try { await put('tournaments', t); ev('tournament_created', { name: t.name, format: format === 'rr' ? 'round_robin' : 'knockout', playoff: adv, team_count: ids.length, teams: ids.map(tName).join(', ') }); closeDlg('ntDlg'); curT = t.id; render(); } catch(err) { msg('ntMsg', why(err, 'Couldn’t create it — try again.')); }
 });
 $('tList').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (!b) return; curT = b.dataset.t; renderTournaments(); window.scrollTo(0,0); });
 $('tBack').addEventListener('click', () => { curT = null; renderTournaments(); });
@@ -1154,7 +1169,8 @@ $('lv').addEventListener('click', async e => {
     if (!L.locked) { L.a = $('lvA').value; L.b = $('lvB').value; }
     if (!L.a || !L.b) return $('lvMsg').textContent = 'Pick both teams.';
     if (L.a === L.b) return $('lvMsg').textContent = 'Pick two different teams.';
-    L.stage = 'play'; L.left = L.len; L.period = 1; L.date = today(); saveL(); drawLive(); intro(); startTimer(); return;
+    L.stage = 'play'; L.left = L.len; L.period = 1; L.date = today(); saveL(); drawLive(); intro(); startTimer();
+    ev('live_game_started', { team_a: tName(L.a), team_b: tName(L.b), period_secs: L.len, tournament: L.tid ? 'yes' : 'no' }); return;
   }
   if (b.id === 'lvRun') { if (L.running) { L.left = leftNow(); L.running = false; } else { if (L.left <= 0) L.left = L.len; L.t0 = Date.now(); L.running = true; } saveL(); drawLive(); return; }
   if (b.dataset.goal) {
@@ -1165,7 +1181,7 @@ $('lv').addEventListener('click', async e => {
     sh.dataset.side = side; sh.hidden = false; return;
   }
   if (b.id === 'lvUndo') { const g = L.goals.pop(); if (g) { if (g.t === L.a) L.sa--; else L.sb--; if (L.stage === 'over' && L.period > 3) L.stage = 'play'; } saveL(); drawLive(); return; }
-  if (b.id === 'lvQuit') { armed(b, () => { clearInterval(ltimer); L = null; saveL(); drawLive(); liveEnd(null); }); return; }
+  if (b.id === 'lvQuit') { armed(b, () => { ev('live_game_quit', { team_a: tName(L.a), team_b: tName(L.b), score: L.sa + '-' + L.sb, period: L.period }); clearInterval(ltimer); L = null; saveL(); drawLive(); liveEnd(null); }); return; }
   if (b.id === 'lvEnd') { L.left = leftNow(); L.running = false; L.stage = 'over'; saveL(); drawLive(); return; }
   if (b.id === 'lvBack') { L.stage = 'play'; saveL(); drawLive(); return; }
   if (b.id === 'lvSave') {
@@ -1174,7 +1190,7 @@ $('lv').addEventListener('click', async e => {
     if (L.tid) { g.tid = L.tid; if (L.rr) g.stage = 'rr'; else { g.r = L.r; g.k = L.k; } }
     b.disabled = true;
     const sid = L.sid;
-    try { await put('games', g); liveEnd(g); clearInterval(ltimer); L = null; saveL(); drawLive(); startTimer(); afterSave(g, true); if (sid) del('schedule', sid).catch(() => {}); }
+    try { await put('games', g); ev('game_saved', gameAttrs(g, 'live', true)); liveEnd(g); clearInterval(ltimer); L = null; saveL(); drawLive(); startTimer(); afterSave(g, true); if (sid) del('schedule', sid).catch(() => {}); }
     catch(err) { b.disabled = false; alertLive(why(err, 'Couldn’t save — try again.') + (err && err.ro ? ' This game stays here until then.' : '')); }
   }
 });
@@ -1393,7 +1409,7 @@ const saveCache = () => { clearTimeout(cacheT); cacheT = setTimeout(() => { try 
     db = fsAdapter(F, fdb);
     const got = {};
     const timer = setTimeout(() => { if (fbState !== 'live') $('sync').textContent = 'Can’t reach league data yet'; }, 10000);
-    const fail = () => { clearTimeout(timer); $('sync').textContent = 'Sync paused — reopen page'; };
+    const fail = e => { clearTimeout(timer); $('sync').textContent = 'Sync paused — reopen page'; ev('sync_paused', { code: (e && e.code) || 'unknown' }); };
     const sub = (coll, onErr = fail) => db.collection(coll).onSnapshot(s => {
       S[coll] = s.docs.map(x => x.data()).filter(x => x && x.id);
       got[coll] = 1;
@@ -1410,18 +1426,23 @@ const saveCache = () => { clearTimeout(cacheT); cacheT = setTimeout(() => { try 
         try { const d = await F.getDoc(F.doc(fdb, 'scorekeepers', u.email.toLowerCase())); ok = d.exists(); nm = ok ? String((d.data() || {}).name || skWho(u)).slice(0, 20) : ''; try { localStorage.setItem(SKC, JSON.stringify(ok ? { uid: u.uid, name: nm } : {})); } catch(e){} }
         catch(e) { try { const c = JSON.parse(localStorage.getItem(SKC)) || {}; if (c.uid === u.uid) { ok = true; nm = String(c.name || '').slice(0, 20); } } catch(e2){} }   // offline: trust the last answer for this same account
       }
+      if (u && !ok && navigator.onLine !== false) ev('scorekeeper_not_approved', { method: (u.providerData[0] || {}).providerId || 'unknown' });
       canWrite = ok; skName = nm; setRO(); pill(); renderSK(); render();
     });
-    U.getRedirectResult(auth).catch(() => {});
-  } catch(e) { db = null; FBX = null; canWrite = false; fbState = 'fail'; setRO(); pill(); renderSK(); }
+    U.getRedirectResult(auth).then(r => { if (r) ev('scorekeeper_sign_in', { method: 'google_redirect', result: 'success' }); }).catch(e => ev('scorekeeper_sign_in', { method: 'google_redirect', result: (e && e.code) || 'error' }));
+  } catch(e) {
+    db = null; FBX = null; canWrite = false; fbState = 'fail'; setRO(); pill(); renderSK();
+    ev('firebase_unavailable', { reason: (e && e.message) || 'unknown', online: navigator.onLine !== false });
+  }
 })();
 
 $('skIn').addEventListener('click', async () => {
   if (!FBX) return;
   const { U, auth } = FBX, pr = new U.GoogleAuthProvider();
   pr.setCustomParameters({ prompt: 'select_account' });
-  try { await U.signInWithPopup(auth, pr); }
+  try { await U.signInWithPopup(auth, pr); ev('scorekeeper_sign_in', { method: 'google', result: 'success' }); }
   catch(e) {
+    ev('scorekeeper_sign_in', { method: 'google', result: (e && e.code) || 'error' });
     if (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment') return U.signInWithRedirect(auth, pr);
     if (e.code !== 'auth/popup-closed-by-user' && e.code !== 'auth/cancelled-popup-request') msg('skMsg', 'Sign-in didn’t work — try again.');
   }
@@ -1431,8 +1452,8 @@ $('skPw').addEventListener('submit', async e => {
   let n = $('skName').value.trim().toLowerCase(); const pw = $('skPass').value;
   if (!n || !pw) return msg('skMsg', 'Type your scorekeeper name and password.');
   if (!n.includes('@')) n += SK_DOMAIN;
-  try { await FBX.U.signInWithEmailAndPassword(FBX.auth, n, pw); $('skPass').value = ''; $('skMsg').textContent = ''; }
-  catch(err) { msg('skMsg', err && err.code === 'auth/too-many-requests' ? 'Too many tries. Wait a few minutes and try again.' : 'That name or password didn’t work.'); }
+  try { await FBX.U.signInWithEmailAndPassword(FBX.auth, n, pw); ev('scorekeeper_sign_in', { method: 'password', result: 'success' }); $('skPass').value = ''; $('skMsg').textContent = ''; }
+  catch(err) { ev('scorekeeper_sign_in', { method: 'password', result: (err && err.code) || 'error' }); msg('skMsg', err && err.code === 'auth/too-many-requests' ? 'Too many tries. Wait a few minutes and try again.' : 'That name or password didn’t work.'); }
 });
 $('skOut').addEventListener('click', async () => { if (FBX) { await FBX.U.signOut(FBX.auth); msg('skMsg', 'Signed out. The site is view-only now.', true); } });
 }
