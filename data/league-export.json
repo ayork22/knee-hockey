@@ -1,6 +1,6 @@
 {
   "_format": "Knee Hockey League backup v3 — same shape as the app's localStorage key 'kh-locos-v3' (S object). Firestore: teams/{id}, games/{id}, tournaments/{id}, schedule/{id}, meta/league = {name, seasons, cur}.",
-  "exportedAt": "2026-11-27",
+  "exportedAt": "2026-12-08",
   "name": "Knee Hockey League",
   "cur": "2026–27 Season",
   "seasons": [
@@ -217,19 +217,19 @@
       "ts": "2026-11-26T02:16:16.146Z"
     },
     {
-      "id": "mwy5v82uzh4css",
+      "id": "mxe1k0sdnlj43r",
       "adv": 0,
-      "date": "2026-11-26",
+      "date": "2026-12-07",
       "format": "ko",
       "name": "Candy Cane Classic",
       "season": "2026–27 Season",
       "teams": [
         "pirates",
+        "dragons",
         "wolfs",
-        "aliens",
-        "scorpions"
+        "aliens"
       ],
-      "ts": "2026-11-26T23:05:49.734Z"
+      "ts": "2026-12-08T01:49:27.421Z"
     }
   ],
   "schedule": []
