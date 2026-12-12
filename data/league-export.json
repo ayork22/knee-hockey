@@ -1,6 +1,6 @@
 {
   "_format": "Knee Hockey League backup v3 — same shape as the app's localStorage key 'kh-locos-v3' (S object). Firestore: teams/{id}, games/{id}, tournaments/{id}, schedule/{id}, meta/league = {name, seasons, cur}.",
-  "exportedAt": "2026-12-08",
+  "exportedAt": "2026-12-12",
   "name": "Knee Hockey League",
   "cur": "2026–27 Season",
   "seasons": [
@@ -48,6 +48,14 @@
       "icon": "🐉",
       "name": "Dragons",
       "owner": "Murphy",
+      "players": []
+    },
+    {
+      "id": "mxjpiqpn3tr2xh",
+      "color": "#e5a34d",
+      "icon": "❄️",
+      "name": "Freezers Wyatt",
+      "owner": "",
       "players": []
     },
     {
@@ -198,6 +206,19 @@
       "season": "2026–27 Season",
       "tid": "mwwx8a36wwvqud",
       "ts": "2026-11-26T02:16:38.717Z"
+    },
+    {
+      "id": "mxjpji3zwh0jp6",
+      "a": "mxjpiqpn3tr2xh",
+      "b": "pirates",
+      "by": "jaxon",
+      "date": "2026-12-11",
+      "goals": [],
+      "ot": false,
+      "sa": 4,
+      "sb": 6,
+      "season": "2026–27 Season",
+      "ts": "2026-12-12T00:59:44.879Z"
     }
   ],
   "tournaments": [
